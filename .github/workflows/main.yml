@@ -1,226 +1,124 @@
-name: OrangeFox - Build
+
+name: OrangeFox Recovery - Moto G31
 
 on:
   workflow_dispatch:
-    inputs:
-      kernel_tag:
-        description: 'Kernel release tag from android_kernel_motorola_coful (leave empty for latest)'
-        required: false
-        default: ''
-      FLAVOR:
-        description: 'OrangeFox Build-Type (twrp coful omni)'
-        required: true
-        default: 'twrp'
-        type: choice
-        options:
-        - twrp
-        - omni
-      MANIFEST_BRANCH:
-        description: 'OrangeFox Branch'
-        required: true
-        default: '12.1'
-        type: choice
-        options:
-        - 14.1
-        - 12.1
-        - 11.0
-      DEVICE_TREE:
-        description: 'Custom Recovery Tree'
-        required: true
-        default: 'https://github.com/404xg31/moto_g31.git'
-      DEVICE_TREE_BRANCH:
-        description: 'Custom Recovery Tree Branch'
-        required: true
-        default: ''
-      DEVICE_PATH:
-        description: 'Specify your device path.'
-        required: true
-        default: 'dt_coful'
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    name: Build OFRP by ${{ github.actor }}
-    runs-on: ubuntu-latest
-    if: github.event.repository.owner.id == github.event.sender.id
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    permissions:
-      contents: write
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
     steps:
-    - name: Checkout
-      uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          df -h
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/local/share/boost
+          df -h
 
-    - name: Display Inputs
-      run: |
-        echo "::group::User Environment Variables"
-        echo "Displaying variables/inputs."
-        echo "Include Recovery Installer: ${{ github.event.inputs.RECOVERY_INSTALLER }}"
-        echo "Release recovery.tar For Samsung devices: ${{ github.event.inputs.RECOVERY_TAR }}"
-        echo "::endgroup::"
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            git git-lfs curl wget rsync \
+            python3 python-is-python3 \
+            openjdk-11-jdk \
+            bc bison build-essential \
+            ccache flex g++-multilib gcc-multilib \
+            lib32ncurses-dev lib32z1-dev \
+            liblz4-tool libncurses5-dev \
+            libsdl1.2-dev libssl-dev \
+            libxml2 libxml2-utils \
+            lzop pngcrush rsync \
+            schedtool squashfs-tools \
+            unzip xz-utils zip zlib1g-dev \
+            device-tree-compiler
 
-    - name: Clean-up
-      uses: rokibhasansagar/slimhub_actions@main
+      - name: Sync OrangeFox source
+        shell: bash
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP"
+          git clone https://gitlab.com/OrangeFox/sync.git \
+            "$RUNNER_TEMP/orangefox-sync"
 
-    - name: Swap Space
-      uses: pierotofy/set-swap-space@master
-      with:
-        swap-size-gb: 24
-      
-    - name: Build Environment
-      run: |
-        sudo apt update
-        sudo apt -y upgrade
-        git clone https://gitlab.com/OrangeFox/misc/scripts
-        cd scripts
-        sudo bash setup/android_build_env.sh
-      
-    - name: Set-up Manifest
-      if: github.event.inputs.MANIFEST_BRANCH == '11.0' || github.event.inputs.MANIFEST_BRANCH == '12.1' || github.event.inputs.MANIFEST_BRANCH == '14.1'
-      run: |
-        mkdir -p ${GITHUB_WORKSPACE}/OrangeFox
-        cd ${GITHUB_WORKSPACE}/OrangeFox
-        git config --global user.name "ツ๛abrohim๛"
-        git config --global user.email "callofduty.pubg786@gmail.com"
-        git clone https://gitlab.com/OrangeFox/sync.git
-        cd sync
-        ./orangefox_sync.sh --branch ${{ github.event.inputs.MANIFEST_BRANCH }} --path ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}
+          "$RUNNER_TEMP/orangefox-sync/orangefox_sync.sh" \
+            --branch 12.1 \
+            --path "$RUNNER_TEMP/fox_12.1"
 
-    - name: Clone Device Tree
-      run: |
-        cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}
-        git clone ${{ github.event.inputs.DEVICE_TREE }} -b ${{ github.event.inputs.DEVICE_TREE_BRANCH }} ./${{ github.event.inputs.DEVICE_PATH }}
-        cd ${{ github.event.inputs.DEVICE_PATH }}
-        echo "COMMIT_ID=$(git rev-parse HEAD)" >> $GITHUB_ENV
-      
-    - name: Building OrangeFox
-      run: |
-        cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}
-        set +e
-        source build/envsetup.sh
-        export ALLOW_MISSING_DEPENDENCIES=true
-        export FOX_VANILLA_BUILD=1
-        export OF_MANUAL_ROOT_VENDOR_ERROR_FIX=1
-        set -e
-        lunch ${{ github.event.inputs.FLAVOR }}_${{ github.event.inputs.DEVICE_NAME }}-eng && make clean && mka adbd ${{ github.event.inputs.BUILD_TARGET }}image
+      - name: Clone Moto G31 device tree
+        shell: bash
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/fox_12.1/device/motorola"
 
-    - name: Set Build Date # Output will be use in Release
-      run: |
-        echo "BUILD_DATE=$(date +%Y%m%d)" >> $GITHUB_ENV
-        DEVICE_TREE_URL="${{ github.event.inputs.DEVICE_TREE }}"
-        if [[ "${DEVICE_TREE_URL}" == *.git ]]; then
-          DEVICE_TREE_URL="${DEVICE_TREE_URL%.git}"
-        fi
-        echo "DEVICE_TREE_URL=${DEVICE_TREE_URL}" >> $GITHUB_ENV
+          git clone --depth=1 \
+            --branch android-12.1 \
+            https://github.com/404xg31/moto_g31.git \
+            "$RUNNER_TEMP/fox_12.1/device/motorola/coful"
 
-    - name: Check if Recovery Exist
-      run: |
-        cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}
-        if [ -f out/target/product/${{ github.event.inputs.DEVICE_NAME }}/OrangeFox*.img ]; then
-            echo "CHECK_IMG_IS_OK=true" >> $GITHUB_ENV
-            echo "FILE_PATH=${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}/out/target/product/${{ github.event.inputs.DEVICE_NAME }}" >> $GITHUB_ENV
-            echo "MD5_IMG=$(md5sum out/target/product/${{ github.event.inputs.DEVICE_NAME }}/OrangeFox*.img | cut -d ' ' -f 1)" >> $GITHUB_ENV
-        elif [ -f out/target/product/${{ github.event.inputs.DEVICE_NAME }}/target/product/${{ github.event.inputs.DEVICE_NAME }}/OrangeFox*.img ]; then
-            echo "CHECK_IMG_IS_OK=true" >> $GITHUB_ENV
-            echo "FILE_PATH=${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}/out/target/product/${{ github.event.inputs.DEVICE_NAME }}/target/product/${{ github.event.inputs.DEVICE_NAME }}" >> $GITHUB_ENV
-            echo "MD5_IMG=$(md5sum out/target/product/${{ github.event.inputs.DEVICE_NAME }}/target/product/${{ github.event.inputs.DEVICE_NAME }}/OrangeFox*.img | cut -d ' ' -f 1)" >> $GITHUB_ENV
-        else
-            echo "Recovery out directory is empty."
-            exit 1
-        fi
+      - name: Check device configuration
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/fox_12.1"
+          test -f device/motorola/coful/BoardConfig.mk
+          test -f device/motorola/coful/fox_coful.mk
+          test -f device/motorola/coful/twrp_coful.mk
+          test -f device/motorola/coful/prebuilt/kernel
+          test -f device/motorola/coful/prebuilt/dtb.img
 
-    - name: Rename the Recovery
-      run: |
-        cd ${{ env.FILE_PATH }}/
-        if [ "${{ github.event.inputs.BUILD_TARGET }}" = "boot" ]; then
-        mv OrangeFox*.img boot.img
-        echo "RECOVERY_TYPE=boot" >> $GITHUB_ENV
-        echo "boot.img file found!"
-        elif [ "${{ github.event.inputs.BUILD_TARGET }}" = "recovery" ]; then
-        mv OrangeFox*.img recovery.img
-        echo "RECOVERY_TYPE=recovery" >> $GITHUB_ENV
-        echo "recovery.img file found!"
-        elif [ "${{ github.event.inputs.BUILD_TARGET }}" = "vendorboot" ]; then
-        mv OrangeFox*.img vendor_boot.img
-        echo "RECOVERY_TYPE=vendor_boot" >> $GITHUB_ENV
-        echo "vendor_boot.img file found!"
-        else
-        echo "No Recovery file found!"
-        fi
-       continue-on-error: true
-      
-    - name: Include Recovery Installer
-      run: |
-        if [ ${{ github.event.inputs.RECOVERY_INSTALLER }} = true ]; then
-          cd ${{ env.FILE_PATH }}/
-          wget https://github.com/kinguser981/recovery-installer/releases/download/11256427880/recovery-installer.zip
-          zip -ur recovery-installer.zip ${{ env.RECOVERY_TYPE }}.img
-        fi
-      continue-on-error: true
+      - name: Build OrangeFox
+        shell: bash
+        run: |
+          set -o pipefail
+          cd "$RUNNER_TEMP/fox_12.1"
 
-    - name: Verify boot.img size (<= 32 MiB) and stage outputs
-      run: |
-          BOOT_IMG="twrp_ws/out/target/product/coful/boot.img"
-          if [ ! -f "$BOOT_IMG" ]; then
-            echo "ERROR: $BOOT_IMG not found!"
+          export FOX_BUILD_DEVICE=coful
+          export FOX_AB_DEVICE=1
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export LC_ALL=C
+
+          source build/envsetup.sh
+
+          lunch twrp_coful-eng
+
+          mka adbd bootimage 2>&1 | tee build.log
+
+      - name: Check boot image size
+        shell: bash
+        run: |
+          IMG="$RUNNER_TEMP/fox_12.1/out/target/product/coful/boot.img"
+
+          if [ ! -f "$IMG" ]; then
+            echo "boot.img not found!"
             exit 1
           fi
-          mkdir -p out_release
-          cp "$BOOT_IMG" out_release/twrp-coful-boot.img
-          python3 - <<'PY'
-          import hashlib, struct
-          from pathlib import Path
 
-          p = Path("out_release/twrp-coful-boot.img")
-          raw = bytearray(p.read_bytes())
-          k_sz, _, r_sz, _, s_sz, _, _, pg_sz, h_ver, _ = struct.unpack_from("<IIIIIIIIII", raw, 8)
-          assert h_ver == 2, f"Expected boot header v2, got {h_ver}"
-          rec_dtbo_sz, _, _, dtb_sz, _ = struct.unpack_from("<IQIIQ", raw, 1632)
+          SIZE=$(stat -c%s "$IMG")
+          LIMIT=33554432
 
-          # Strip twrpfastboot=1 / buildvariant=eng injected by TWRP so normal Android boot works when flashed to boot
-          clean_cmd = b"bootopt=64S3,32N2,64N2 buildvariant=user"
-          raw[64:576] = clean_cmd.ljust(512, b"\x00")
+          echo "Boot image size: $SIZE bytes"
 
-          def align(n): return ((n + pg_sz - 1) // pg_sz) * pg_sz
-          k_off = pg_sz
-          r_off = k_off + align(k_sz)
-          s_off = r_off + align(r_sz)
-          dtbo_off = s_off + align(s_sz)
-          dtb_off = dtbo_off + align(rec_dtbo_sz)
-
-          sha = hashlib.sha1()
-          for seg in (
-              raw[k_off:k_off+k_sz],
-              raw[r_off:r_off+r_sz],
-              raw[s_off:s_off+s_sz],
-              raw[dtbo_off:dtbo_off+rec_dtbo_sz],
-              raw[dtb_off:dtb_off+dtb_sz],
-          ):
-              sha.update(seg)
-              sha.update(struct.pack("<I", len(seg)))
-          raw[576:608] = sha.digest() + (b"\x00" * 12)
-          p.write_bytes(bytes(raw))
-          print("Patched cmdline:", raw[64:576].rstrip(b"\x00").decode())
-          PY
-          SIZE=$(stat -c%s out_release/twrp-coful-boot.img)
-          MAX_SIZE=33554432
-          echo "Built boot.img size: $SIZE bytes (limit: $MAX_SIZE bytes)"
-          if [ "$SIZE" -gt "$MAX_SIZE" ]; then
-            echo "ERROR: boot.img exceeds 32 MiB boot partition limit ($SIZE > $MAX_SIZE)!"
+          if [ "$SIZE" -gt "$LIMIT" ]; then
+            echo "ERROR: Boot image exceeds 32 MiB!"
             exit 1
           fi
-          ls -lh out_release/twrp-coful-boot.img
-        
-    - name: Upload to Release
-      if: env.CHECK_IMG_IS_OK == 'true'
-      uses: softprops/action-gh-release@v1
-      with:
-        files: |
-          ${{ env.FILE_PATH }}/${{ env.RECOVERY_TYPE }}.img
-          ${{ env.FILE_PATH }}/recovery-installer.zip
-          ${{ env.FILE_PATH }}/OrangeFox*.zip
-        name: Unofficial OrangeFox for ${{ github.event.inputs.DEVICE_NAME }} // ${{ env.BUILD_DATE }}
-        tag_name: ${{ github.run_id }}
-        body: |
-          Build: ${{ github.event.inputs.MANIFEST_BRANCH }}
-          Device: [Device Tree/Branch](${{ github.event.inputs.DEVICE_TREE }}/tree/${{ github.event.inputs.DEVICE_TREE_BRANCH }})
-          Commit: Most recent [commit](${{ github.event.inputs.DEVICE_TREE }}/commit/${{ env.COMMIT_ID }}) during building.￼Enter  required: true
+
+          echo "Boot image fits the partition!"
+
+      - name: Upload OrangeFox artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrangeFox-Moto-G31-coful
+          path: |
+            ${{ runner.temp }}/fox_12.1/out/target/product/coful/*.img
+            ${{ runner.temp }}/fox_12.1/build.log
+          if-no-files-found: warn
+          retention-days: 14
