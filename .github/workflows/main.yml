@@ -36,28 +36,6 @@ on:
         description: 'Specify your device path.'
         required: true
         default: 'dt_coful'
-      DEVICE_NAME:
-        description: 'Specify your Device Codename.'
-        required: true
-        default: 'coful'
-      BUILD_TARGET:
-        description: 'Specify your Build Target'
-        required: true
-        default: 'boot'
-      LDCHECK:
-        description: 'Path of blobs to check' 
-        required: true
-        default: 'system/bin/qseecomd'
-      RECOVERY_TAR:
-        description: 'Release recovery.tar For Samsung devices'
-        required: false
-        default: false
-        type: boolean
-      RECOVERY_INSTALLER:
-        description: 'Include recovery installer zip'
-        type: boolean
-        required: true
-        default: true
 
 jobs:
   build:
