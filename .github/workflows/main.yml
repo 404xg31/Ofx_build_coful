@@ -212,7 +212,7 @@ jobs:
         else
         echo "No Recovery file found!"
         fi
-      continue-on-error: true
+       continue-on-error: true
       
     - name: Include Recovery Installer
       run: |
@@ -222,8 +222,9 @@ jobs:
           zip -ur recovery-installer.zip ${{ env.RECOVERY_TYPE }}.img
         fi
       continue-on-error: true
+
     - name: Verify boot.img size (<= 32 MiB) and stage outputs
-        run: |
+      run: |
           BOOT_IMG="twrp_ws/out/target/product/coful/boot.img"
           if [ ! -f "$BOOT_IMG" ]; then
             echo "ERROR: $BOOT_IMG not found!"
